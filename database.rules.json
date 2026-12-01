@@ -66,6 +66,9 @@
           },
           "mode": {
             ".validate": "newData.isString() && newData.val().length <= 10"
+          },
+          "move": {
+            ".validate": "newData.isBoolean()"
           }
         },
         "settings": {
@@ -99,6 +102,9 @@
             "$i": {
               ".validate": "$i.matches(/^[0-9]{1,2}$/) && newData.isString() && newData.val().length <= 20"
             }
+          },
+          "move": {
+            ".validate": "newData.isBoolean()"
           }
         },
         "players": {

@@ -63,6 +63,7 @@ body.home header{border-bottom-color:transparent}
 .prow .st{font-size:13px;color:var(--accent)}
 /* round results card */
 .card.glass.reveal{max-width:600px;gap:14px;max-height:calc(100% - 32px);background:rgb(18 22 70 / .9)}   /* sits on the light map: needs more body */
+@media (min-width:900px){.card.glass.reveal{right:auto;margin-inline:0;width:min(560px,calc(50% - 24px));top:50%;bottom:auto;transform:translateY(-50%)}}   /* left side: the map's right side shows the pins */
 .reveal-head{display:flex;align-items:center;gap:14px}
 .reveal-head h2{font:800 26px/1.1 var(--body);text-transform:uppercase;letter-spacing:.5px;color:#fff}
 .flagpin{position:relative;width:40px;height:48px;flex:none;filter:drop-shadow(0 6px 10px rgb(0 0 0 / .45))}
@@ -156,6 +157,7 @@ main{position:relative;flex:1;min-height:0}
 #mapbar{position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:8px;z-index:2}
 #mapbar button{flex:1;padding:8px 12px}
 #mapbar #grow{flex:0 0 auto}
+.maptype{margin:8px;padding:6px 12px;font-size:13px;border-radius:999px;background:rgb(10 12 48 / .8);color:#fff;border:1px solid rgb(255 255 255 / .25);box-shadow:0 2px 8px rgb(0 0 0 / .3)}
 #players{position:absolute;z-index:6;left:16px;top:16px;background:color-mix(in srgb,var(--card) 90%,transparent);
   border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:240px;max-width:calc(100% - 32px)}
 #players .lbl{display:block;margin-bottom:6px}
@@ -298,8 +300,8 @@ const NAME=Object.fromEntries(COUNTRIES.map(c=>[c[0],c[1]])), CONT_OF=Object.fro
 const DIFF={easy:["Лесна","улици в големи градове"],medium:["Средна","покрайнини, села, пътища"],hard:["Трудна","където и да е в държавата"]};
 const MODES={classic:"Класически",landmarks:"Забележителности",city:"Град"};
 const MODE_NOTE={classic:"случайни места в избраните държави",landmarks:"световноизвестни места: гледаш към забележителността",
-  city:"случайно място в избрания град, без движение: познай точно къде си"};
-const DEFAULTS={rounds:5,timer:60,diff:"medium",conts:[],countries:[],mode:"classic",cities:[]};   // empty list = all
+  city:"случайно място в избрания град: познай точно къде си"};
+const DEFAULTS={rounds:5,timer:60,diff:"medium",conts:[],countries:[],mode:"classic",cities:[],move:true};   // empty list = all
 // countries that only appear as landmark locations (not in the classic pool)
 Object.assign(NAME,{"818":"Египет","156":"Китай","702":"Сингапур","336":"Ватикана"});
 Object.assign(A2,{"818":"eg","156":"cn","702":"sg","336":"va"});
@@ -452,7 +454,10 @@ function clean(s){s=s||{};return{
   conts:(Array.isArray(s.conts)?s.conts:[]).filter(c=>CONT[c]),
   countries:(Array.isArray(s.countries)?s.countries:[]).filter(c=>CONT_OF[c]),
   mode:MODES[s.mode]?s.mode:DEFAULTS.mode,
-  cities:(Array.isArray(s.cities)?s.cities:[]).filter(c=>CITIES.some(x=>x[0]===c))};}
+  cities:(Array.isArray(s.cities)?s.cities:[]).filter(c=>CITIES.some(x=>x[0]===c)),
+  move:typeof s.move==="boolean"?s.move:s.mode!=="city"};}
+// may players walk this round? (older games without the flag: everything but city mode)
+const canMove=st=>st.move!=null?st.move:st.mode!=="city";
 const inConts=(id,conts)=>!conts.length||conts.includes(CONT_OF[id]);
 function poolOf(s){const base=COUNTRIES.map(c=>c[0]).filter(id=>inConts(id,s.conts));
   const picked=s.countries.filter(id=>base.includes(id));return picked.length?picked:base;}
@@ -593,7 +598,7 @@ async function startGame(){
       :s.mode==="city"?await findInCities(citiesOf(s),s.rounds)
       :await findPlaces(poolOf(s),s.diff,s.rounds);
     // a small region may have fewer landmarks than rounds: play the ones there are
-    await roomRef.child("state").set({id:Date.now(),round:0,reveal:false,locs,rounds:locs.length,timer:s.timer,diff:s.diff,mode:s.mode,endsAt:now()+s.timer*1000});}
+    await roomRef.child("state").set({id:Date.now(),round:0,reveal:false,locs,rounds:locs.length,timer:s.timer,diff:s.diff,mode:s.mode,move:s.move,endsAt:now()+s.timer*1000});}
   catch{modal("Не намерих достатъчно места","Избери повече държави, градове или друг регион и опитай пак.");}
   busy="";render();
 }
@@ -610,10 +615,16 @@ window.initMaps=function(){
   setTimeout(()=>bump("maps"));
   pano=new google.maps.StreetViewPanorama($("sv"),{addressControl:false,showRoadLabels:false,fullscreenControl:false,
     motionTracking:false,motionTrackingControl:false,enableCloseButton:false,panControl:false,visible:false});
-  // city mode: no walking; any step (arrow keys, clicks) snaps back to the round's spot
+  // "Без движение": no walking; any step (arrow keys, clicks) snaps back to the round's spot
   pano.addListener("pano_changed",()=>{if(noMove&&roundPano&&pano.getPano()!==roundPano)pano.setPano(roundPano);});
   gmap=new google.maps.Map($("map"),{center:{lat:25,lng:10},zoom:1,mapId:"DEMO_MAP_ID",colorScheme:"LIGHT",streetViewControl:false,
     mapTypeControl:false,fullscreenControl:false,clickableIcons:false,gestureHandling:"greedy",keyboardShortcuts:false});
+  // road map <-> satellite, remembered per player
+  const mt=el("button",{type:"button",class:"maptype"});
+  const setType=sat=>{gmap.setMapTypeId(sat?"hybrid":"roadmap");mt.textContent=sat?"🗺 Карта":"🛰 Сателит";store.set("kade-sat",sat?"1":"");};
+  mt.addEventListener("click",()=>setType(gmap.getMapTypeId()!=="hybrid"));
+  setType(store.get("kade-sat")==="1");
+  gmap.controls[google.maps.ControlPosition.TOP_RIGHT].push(mt);   // top-left sits under the results card
   gmap.addListener("click",e=>{
     if(!state||state.reveal||state.round>=total()||!joined)return;
     const me=online().find(p=>p.me);if(!me||guessOf(me,state.round))return;
@@ -840,7 +851,8 @@ function render(){
     card.append(el("div",{class:"cols"},
       el("div",{class:"col"},
         seg("Рунд",ROUND_OPTS.map(v=>[v,String(v)]),s.rounds,v=>setS({rounds:v})),
-        el("div",{class:"field"},seg("Режим",Object.entries(MODES),s.mode,v=>setS({mode:v})),el("span",{class:"note",text:MODE_NOTE[s.mode]})),
+        el("div",{class:"field"},seg("Режим",Object.entries(MODES),s.mode,v=>setS({mode:v,move:v!=="city"})),el("span",{class:"note",text:MODE_NOTE[s.mode]})),
+        seg("Движение",[[true,"Разрешено"],[false,"Без движение"]],s.move,v=>setS({move:v})),
         s.mode==="classic"?el("div",{class:"field"},seg("Трудност",Object.entries(DIFF).map(([k,v])=>[k,v[0]]),s.diff,v=>setS({diff:v})),el("span",{class:"note",text:DIFF[s.diff][1]})):"",
         s.mode!=="city"?multi("Континенти",Object.entries(CONT),s.conts,v=>setS({conts:v,countries:s.countries.filter(id=>inConts(id,v))}),"conts"):"",
         el("p",{class:"note",text:where})),
@@ -862,14 +874,14 @@ function render(){
     view="guess"+state.id+"-"+state.round;
     const loc=state.locs[state.round], mine=guessOf(me,state.round);
     card.hidden=true;
-    $("mapwrap").hidden=false;$("players").hidden=false;$("home").hidden=!ready||state.mode==="city";
+    $("mapwrap").hidden=false;$("players").hidden=false;$("home").hidden=!ready||!canMove(state);
     $("players").replaceChildren(el("span",{class:"lbl",text:"Класиране"}),
       rankList(totals(ps,revealedRounds()),p=>guessOf(p,state.round)?el("span",{class:"tick",text:"✓"}):el("span",{class:"d",text:"…"})),
       el("button",{style:"margin-top:8px;width:100%;padding:6px 10px;font-size:13px",text:"Покажи резултата",on:()=>advance(state,{reveal:true})}),
       el("button",{style:"margin-top:6px;width:100%;padding:6px 10px;font-size:13px",text:"Прекрати играта",on:endGame}));
     if(ready&&view!==lastView){
       startPov={heading:loc.h!=null?loc.h:Math.floor(Math.random()*360),pitch:0};   // landmarks: face it
-      noMove=state.mode==="city";roundPano=loc.p;
+      noMove=!canMove(state);roundPano=loc.p;
       pano.setOptions({linksControl:!noMove,clickToGo:!noMove});
       pano.setPano(loc.p);pano.setPov(startPov);pano.setZoom(0);pano.setVisible(true);
       const city=state.mode==="city"&&CITIES.find(c=>c[0]===loc.n);   // you know the city: the guess map starts there
@@ -893,7 +905,9 @@ function render(){
       pin(truth,"#111",loc.n||NAME[loc.c]||"Тук беше");
       rows.forEach(p=>{if(!p.x)return;pin(p.x,p.c,p.n);b.extend({lat:p.x[0],lng:p.x[1]});
         marks.push(new google.maps.Polyline({map:gmap,path:[{lat:p.x[0],lng:p.x[1]},{lat:truth[0],lng:truth[1]}],geodesic:true,strokeColor:p.c,strokeWeight:2}));});
-      if(view!==lastView)setTimeout(()=>gmap.fitBounds(b,60),50);
+      // fit the pins into the map area the results card leaves free (card sits on the left on wide screens)
+      if(view!==lastView)setTimeout(()=>{const r=card.getBoundingClientRect(), side=innerWidth>=900&&!card.hidden;
+        gmap.fitBounds(b,side?{left:r.right+40,top:60,right:60,bottom:60}:60);},50);
     }
     const av=p=>el("span",{class:"av",style:"background:"+p.c,text:(p.n.trim()[0]||"?").toUpperCase()});
     const a2=A2[loc.c];
