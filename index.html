@@ -290,7 +290,60 @@ const A2=Object.fromEntries(("008al 040at 056be 100bg 191hr 203cz 208dk 233ee 24
   "288gh 566ng 788tn 450mg 840us 124ca 484mx 320gt 214do 630pr 591pa 076br 032ar 152cl 170co 604pe 218ec 858uy 068bo 036au 554nz").split(" ").map(s=>[s.slice(0,3),s.slice(3)]));
 const NAME=Object.fromEntries(COUNTRIES.map(c=>[c[0],c[1]])), CONT_OF=Object.fromEntries(COUNTRIES.map(c=>[c[0],c[2]]));
 const DIFF={easy:["Лесна","улици в големи градове"],medium:["Средна","покрайнини, села, пътища"],hard:["Трудна","където и да е в държавата"]};
-const DEFAULTS={rounds:5,timer:60,diff:"medium",conts:[],countries:[]};   // empty list = all
+const MODES={classic:"Класически",landmarks:"Забележителности",city:"Град"};
+const MODE_NOTE={classic:"случайни места в избраните държави",landmarks:"световноизвестни места: гледаш към забележителността",
+  city:"случайно място в избрания град, без движение: познай точно къде си"};
+const DEFAULTS={rounds:5,timer:60,diff:"medium",conts:[],countries:[],mode:"classic",cities:[]};   // empty list = all
+// countries that only appear as landmark locations (not in the classic pool)
+Object.assign(NAME,{"818":"Египет","156":"Китай","702":"Сингапур","336":"Ватикана"});
+Object.assign(A2,{"818":"eg","156":"cn","702":"sg","336":"va"});
+// [name, lat, lng, country, continent] - the point is the landmark itself; we take the nearest
+// Google panorama to it and turn the view towards it
+const LANDMARKS=[
+  ["Айфеловата кула",48.8584,2.2945,"250","eu"],["Триумфалната арка",48.8738,2.2950,"250","eu"],["Лувъра",48.8606,2.3376,"250","eu"],
+  ["Нотр Дам",48.8530,2.3499,"250","eu"],["Мон Сен Мишел",48.6361,-1.5115,"250","eu"],["Колизеумът",41.8902,12.4922,"380","eu"],
+  ["Фонтанът ди Треви",41.9009,12.4833,"380","eu"],["Площад „Свети Петър“",41.9022,12.4568,"336","eu"],["Наклонената кула в Пиза",43.7230,10.3966,"380","eu"],
+  ["Площад „Сан Марко“, Венеция",45.4341,12.3388,"380","eu"],["Миланската катедрала",45.4642,9.1916,"380","eu"],["Биг Бен",51.5007,-0.1246,"826","eu"],
+  ["Тауър бридж",51.5055,-0.0754,"826","eu"],["Бъкингамският дворец",51.5014,-0.1419,"826","eu"],["Стоунхендж",51.1789,-1.8262,"826","eu"],
+  ["Единбургският замък",55.9486,-3.1999,"826","eu"],["Саграда Фамилия",41.4036,2.1744,"724","eu"],["Алхамбра",37.1761,-3.5881,"724","eu"],
+  ["Бранденбургската врата",52.5163,13.3777,"276","eu"],["Замъкът Нойшванщайн",47.5576,10.7498,"276","eu"],["Кьолнската катедрала",50.9413,6.9583,"276","eu"],
+  ["Акрополът",37.9715,23.7257,"300","eu"],["Света София, Истанбул",41.0086,28.9802,"792","eu"],["Синята джамия",41.0054,28.9768,"792","eu"],
+  ["Карловият мост",50.0865,14.4114,"203","eu"],["Унгарският парламент",47.5071,19.0456,"348","eu"],["Червеният площад",55.7539,37.6208,"643","eu"],
+  ["Храм „Св. Александър Невски“",42.6959,23.3328,"100","eu"],["Рилският манастир",42.1334,23.3405,"100","eu"],["Дворецът Шьонбрун",48.1858,16.3128,"040","eu"],
+  ["Атомиумът",50.8949,4.3415,"056","eu"],["Малката русалка",55.6929,12.5993,"208","eu"],["Кулата Белем",38.6916,-9.2160,"620","eu"],
+  ["Старият град на Дубровник",42.6411,18.1083,"191","eu"],
+  ["Статуята на свободата",40.6892,-74.0445,"840","na"],["Таймс скуеър",40.7580,-73.9855,"840","na"],["Емпайър стейт билдинг",40.7484,-73.9857,"840","na"],
+  ["Голдън гейт",37.8199,-122.4783,"840","na"],["Обсерваторията Грифит",34.1184,-118.3004,"840","na"],["Белият дом",38.8977,-77.0365,"840","na"],
+  ["Гранд каньон",36.0617,-112.1077,"840","na"],["Маунт Ръшмор",43.8791,-103.4591,"840","na"],["Спейс нийдъл",47.6205,-122.3493,"840","na"],
+  ["Ниагарският водопад",43.0794,-79.0786,"124","na"],["Си Ен тауър",43.6426,-79.3871,"124","na"],["Чичен Ица",20.6843,-88.5678,"484","na"],
+  ["Христос Спасителя",-22.9519,-43.2105,"076","sa"],["Мачу Пикчу",-13.1631,-72.5450,"604","sa"],["Обелискът в Буенос Айрес",-34.6037,-58.3816,"032","sa"],
+  ["Водопадите Игуасу",-25.6953,-54.4367,"032","sa"],
+  ["Тадж Махал",27.1751,78.0421,"356","as"],["Великата китайска стена",40.3588,116.0164,"156","as"],["Бурж Халифа",25.1972,55.2744,"784","as"],
+  ["Кулите Петронас",3.1578,101.7117,"458","as"],["Ангкор Ват",13.4125,103.8670,"116","as"],["Пагодата Чурейто и Фуджи",35.5012,138.8013,"392","as"],
+  ["Кръстовището Шибуя",35.6595,139.7005,"392","as"],["Фушими Инари",34.9671,135.7727,"392","as"],["Големият дворец в Банкок",13.7500,100.4913,"764","as"],
+  ["Марина Бей Сендс",1.2834,103.8607,"702","as"],["Петра",30.3285,35.4444,"400","as"],["Стената на плача",31.7767,35.2345,"376","as"],
+  ["Дворецът Кьонбоккун",37.5796,126.9770,"410","as"],["Тайпе 101",25.0340,121.5645,"158","as"],
+  ["Пирамидите в Гиза",29.9792,31.1342,"818","af"],["Тейбъл маунтин",-33.9628,18.4098,"710","af"],["Нос Добра надежда",-34.3568,18.4740,"710","af"],
+  ["Операта в Сидни",-33.8568,151.2153,"036","oc"],["Харбър бридж",-33.8523,151.2108,"036","oc"],["Улуру",-25.3444,131.0369,"036","oc"],
+  ["Хобитон",-37.8721,175.6829,"554","oc"],["Скай тауър, Окланд",-36.8485,174.7622,"554","oc"]];
+// [name, lat, lng, radius km, country, continent] for the no-movement city mode
+const CITIES=[
+  ["София",42.6977,23.3219,5,"100","eu"],["Пловдив",42.1354,24.7453,3,"100","eu"],["Варна",43.2141,27.9147,4,"100","eu"],["Бургас",42.5048,27.4626,3,"100","eu"],
+  ["Русе",43.8356,25.9657,3,"100","eu"],["Стара Загора",42.4258,25.6345,2.5,"100","eu"],["Велико Търново",43.0757,25.6172,2,"100","eu"],["Плевен",43.4170,24.6067,2.5,"100","eu"],
+  ["Благоевград",42.0209,23.0943,2,"100","eu"],["Шумен",43.2706,26.9229,2,"100","eu"],
+  ["Лондон",51.5074,-0.1278,8,"826","eu"],["Париж",48.8566,2.3522,6,"250","eu"],["Рим",41.9028,12.4964,5,"380","eu"],["Мадрид",40.4168,-3.7038,5,"724","eu"],
+  ["Барселона",41.3874,2.1686,4,"724","eu"],["Берлин",52.5200,13.4050,7,"276","eu"],["Мюнхен",48.1351,11.5820,4,"276","eu"],["Виена",48.2082,16.3738,5,"040","eu"],
+  ["Прага",50.0755,14.4378,4,"203","eu"],["Будапеща",47.4979,19.0402,5,"348","eu"],["Атина",37.9838,23.7275,4,"300","eu"],["Солун",40.6401,22.9444,3,"300","eu"],
+  ["Истанбул",41.0082,28.9784,7,"792","eu"],["Белград",44.7866,20.4489,4,"688","eu"],["Букурещ",44.4268,26.1025,5,"642","eu"],["Скопие",41.9981,21.4254,3,"807","eu"],
+  ["Амстердам",52.3676,4.9041,4,"528","eu"],["Брюксел",50.8503,4.3517,4,"056","eu"],["Лисабон",38.7223,-9.1393,4,"620","eu"],["Копенхаген",55.6761,12.5683,4,"208","eu"],
+  ["Стокхолм",59.3293,18.0686,4,"752","eu"],["Осло",59.9139,10.7522,3,"578","eu"],["Варшава",52.2297,21.0122,5,"616","eu"],["Краков",50.0647,19.9450,3,"616","eu"],
+  ["Милано",45.4642,9.1900,4,"380","eu"],["Венеция",45.4408,12.3155,1.5,"380","eu"],["Дъблин",53.3498,-6.2603,4,"372","eu"],["Цюрих",47.3769,8.5417,3,"756","eu"],
+  ["Ню Йорк",40.7580,-73.9855,6,"840","na"],["Сан Франциско",37.7749,-122.4194,4,"840","na"],["Чикаго",41.8781,-87.6298,5,"840","na"],
+  ["Лос Анджелис",34.0522,-118.2437,8,"840","na"],["Торонто",43.6532,-79.3832,5,"124","na"],["Мексико Сити",19.4326,-99.1332,6,"484","na"],
+  ["Рио де Жанейро",-22.9068,-43.1729,6,"076","sa"],["Буенос Айрес",-34.6037,-58.3816,6,"032","sa"],
+  ["Токио",35.6762,139.6503,8,"392","as"],["Киото",35.0116,135.7681,3,"392","as"],["Сеул",37.5665,126.9780,7,"410","as"],["Банкок",13.7563,100.5018,6,"764","as"],
+  ["Дубай",25.2048,55.2708,8,"784","as"],["Тел Авив",32.0853,34.7818,3,"376","as"],
+  ["Сидни",-33.8688,151.2093,5,"036","oc"],["Мелбърн",-37.8136,144.9631,4,"036","oc"],["Кейптаун",-33.9249,18.4241,4,"710","af"],["Найроби",-1.2921,36.8219,4,"404","af"]];
 // Google's free monthly use is 5 000 Street View and 10 000 map loads; we stop at 90%.
 const LIMITS={sv:4500,maps:9000}, WARN_AT=.8;
 
@@ -300,6 +353,11 @@ function dist(a,b){const dLa=rad(b[0]-a[0]),dLo=rad(b[1]-a[1]);
   const h=Math.sin(dLa/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dLo/2)**2;return 2*6371*Math.asin(Math.sqrt(h));}
 const points=d=>Math.round(5000*Math.exp(-d/1492));
 console.assert(Math.abs(dist([0,0],[0,180])-20015)<5&&points(0)===5000&&points(1492)===1839,"scoring self-check");
+const pick=a=>a[Math.floor(Math.random()*a.length)];   // uniform
+// compass bearing from a to b, degrees
+function bearing(a,b){const y=Math.sin(rad(b[1]-a[1]))*Math.cos(rad(b[0])),
+  x=Math.cos(rad(a[0]))*Math.sin(rad(b[0]))-Math.sin(rad(a[0]))*Math.cos(rad(b[0]))*Math.cos(rad(b[1]-a[1]));
+  return(Math.atan2(y,x)*180/Math.PI+360)%360;}
 function offset([lat,lng],km){const b=Math.random()*2*Math.PI;return[lat+km/111*Math.cos(b),lng+km/(111*Math.cos(rad(lat)))*Math.sin(b)];}
 const polys=g=>g.type==="Polygon"?[g.coordinates]:g.coordinates;
 function inRing(x,y,r){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const[xi,yi]=r[i],[xj,yj]=r[j];
@@ -366,10 +424,19 @@ function clean(s){s=s||{};return{
   timer:TIMERS.includes(s.timer)?s.timer:DEFAULTS.timer,
   diff:DIFF[s.diff]?s.diff:DEFAULTS.diff,
   conts:(Array.isArray(s.conts)?s.conts:[]).filter(c=>CONT[c]),
-  countries:(Array.isArray(s.countries)?s.countries:[]).filter(c=>NAME[c])};}
+  countries:(Array.isArray(s.countries)?s.countries:[]).filter(c=>CONT_OF[c]),
+  mode:MODES[s.mode]?s.mode:DEFAULTS.mode,
+  cities:(Array.isArray(s.cities)?s.cities:[]).filter(c=>CITIES.some(x=>x[0]===c))};}
 const inConts=(id,conts)=>!conts.length||conts.includes(CONT_OF[id]);
 function poolOf(s){const base=COUNTRIES.map(c=>c[0]).filter(id=>inConts(id,s.conts));
   const picked=s.countries.filter(id=>base.includes(id));return picked.length?picked:base;}
+const landmarksOf=s=>LANDMARKS.filter(l=>!s.conts.length||s.conts.includes(l[4]));
+function citiesOf(s){const base=CITIES.filter(c=>!s.conts.length||s.conts.includes(c[5]));
+  const picked=base.filter(c=>s.cities.includes(c[0]));return picked.length?picked:base;}
+// classic and landmark rounds score over the world; city rounds over a few kilometres
+const score=(d,mode=state&&state.mode)=>mode==="city"?Math.round(5000*Math.exp(-d/1)):points(d);
+const fmtDist=d=>d<1?fmt(Math.round(d*1000))+" м":fmt(Math.round(d))+" км";
+console.assert(Math.round(bearing([0,0],[0,1]))===90&&Math.round(bearing([0,0],[1,0]))===0&&score(1,"city")===1839&&score(1,"classic")===4997,"mode scoring self-check");
 
 let kicked={};
 function online(){
@@ -380,7 +447,7 @@ function online(){
 const total=()=>state?state.rounds||5:settings.rounds;
 function guessOf(p,r){const a=state&&p&&p.g&&p.g[state.id]?p.g[state.id][r]:null;
   return Array.isArray(a)&&isFinite(a[0])&&isFinite(a[1])?a:null;}
-function totals(ps,upto){return ps.map(p=>{let s=0;for(let r=0;r<upto;r++){const x=guessOf(p,r);if(x)s+=points(dist(x,[state.locs[r].lat,state.locs[r].lng]))}return{...p,total:s}}).sort((a,b)=>b.total-a.total);}
+function totals(ps,upto){return ps.map(p=>{let s=0;for(let r=0;r<upto;r++){const x=guessOf(p,r);if(x)s+=score(dist(x,[state.locs[r].lat,state.locs[r].lng]))}return{...p,total:s}}).sort((a,b)=>b.total-a.total);}
 const revealedRounds=()=>!state?0:state.reveal?state.round+1:Math.min(state.round,total());
 // Move the shared state only from the exact state we saw, so two clicks never skip a round.
 function advance(from,patch){roomRef.child("state").transaction(s=>s&&s.id===from.id&&s.round===from.round&&!!s.reveal===!!from.reveal?{...s,...patch}:undefined);}
@@ -432,14 +499,14 @@ function leave(){
 // ---- random places with official Street View, by difficulty
 async function findPlaces(ids,diff,n){
   await dataReady;
-  const sv=new google.maps.StreetViewService(), out=[], wsum=ids.reduce((s,id)=>s+DATA[id].w,0);
+  const sv=new google.maps.StreetViewService(), out=[];
   const gap=ids.length>3?150:3;   // km between places; small pools can't spread far
   for(let tries=0;out.length<n&&tries<n*40;tries++){
-    let w=Math.random()*wsum, id=ids.find(i=>(w-=DATA[i].w)<0)||ids[0];
+    const id=pick(ids);   // every country in the pool equally likely, whatever its size
     const cities=DATA[id].c, mode=diff!=="hard"&&cities.length?diff:"hard";
     let loc, radius;
-    if(mode==="easy"){loc=offset(cities[Math.floor(Math.random()*cities.length)],Math.random()*2);radius=800;}
-    else if(mode==="medium"){loc=offset(cities[Math.floor(Math.random()*cities.length)],8+Math.random()*35);radius=5000;}
+    if(mode==="easy"){loc=offset(pick(cities),Math.random()*2);radius=800;}
+    else if(mode==="medium"){loc=offset(pick(cities),8+Math.random()*35);radius=5000;}
     else{const b=BBOX.get(id);
       for(let k=0;k<100;k++){const p=[b[0]+Math.random()*(b[1]-b[0]),b[2]+Math.random()*(b[3]-b[2])];if(inCountry(p,id)){loc=p;break;}}
       if(!loc)continue;radius=30000;}
@@ -456,18 +523,55 @@ async function findPlaces(ids,diff,n){
   return out;
 }
 
+const svFind=(sv,ll,radius)=>sv.getPanorama({location:{lat:ll[0],lng:ll[1]},radius,sources:[google.maps.StreetViewSource.GOOGLE],preference:google.maps.StreetViewPreference.NEAREST});
+const panoLL=data=>[+data.location.latLng.lat().toFixed(5),+data.location.latLng.lng().toFixed(5)];
+
+// Landmarks: each one equally likely (shuffled, no repeats); the view starts turned towards it.
+async function findLandmarks(list,n){
+  const sv=new google.maps.StreetViewService(), out=[], order=[...list].sort(()=>Math.random()-.5);
+  for(const [name,lat,lng,c] of order){
+    if(out.length>=n)break;
+    for(const radius of [150,600]){
+      try{const {data}=await svFind(sv,[lat,lng],radius), ll=panoLL(data);
+        out.push({p:data.location.pano,lat:ll[0],lng:ll[1],c,n:name,h:Math.round(bearing(ll,[lat,lng]))});
+        busy=`Търся места… ${out.length}/${n}`;render();break;
+      }catch{}
+    }
+  }
+  if(!out.length)throw new Error("no landmarks");
+  return out;
+}
+// City mode: each city in the list equally likely, then a random spot inside it.
+async function findInCities(list,n){
+  const sv=new google.maps.StreetViewService(), out=[];
+  for(let tries=0;out.length<n&&tries<n*30;tries++){
+    const [name,lat,lng,r,c]=pick(list), spot=offset([lat,lng],r*Math.sqrt(Math.random()));   // uniform over the disc
+    try{const {data}=await svFind(sv,spot,150), ll=panoLL(data);
+      if(dist(ll,[lat,lng])>r*1.2||out.some(o=>dist([o.lat,o.lng],ll)<.3))continue;
+      out.push({p:data.location.pano,lat:ll[0],lng:ll[1],c,n:name});
+      busy=`Търся места… ${out.length}/${n}`;render();
+    }catch{}
+  }
+  if(out.length<n)throw new Error("not enough places");
+  return out;
+}
+
 async function startGame(){
   const s=settings, need=online().length*s.rounds;
   if(usage.sv+need>LIMITS.sv)return modal("Месечният лимит е достигнат",`Street View този месец: ${fmt(usage.sv)} от ${fmt(LIMITS.sv)}. Игра с ${online().length} души и ${s.rounds} рунда иска още ${need}. Опитай с по-малко рундове или изчакай 1-ви следващия месец.`);
-  const ids=poolOf(s);
   busy="Търся места…";render();
-  try{const locs=await findPlaces(ids,s.diff,s.rounds);
-    await roomRef.child("state").set({id:Date.now(),round:0,reveal:false,locs,rounds:s.rounds,timer:s.timer,diff:s.diff,endsAt:now()+s.timer*1000});}
-  catch{modal("Не намерих достатъчно места","Избери повече държави или друга трудност и опитай пак.");}
+  try{
+    const locs=s.mode==="landmarks"?await findLandmarks(landmarksOf(s),s.rounds)
+      :s.mode==="city"?await findInCities(citiesOf(s),s.rounds)
+      :await findPlaces(poolOf(s),s.diff,s.rounds);
+    // a small region may have fewer landmarks than rounds: play the ones there are
+    await roomRef.child("state").set({id:Date.now(),round:0,reveal:false,locs,rounds:locs.length,timer:s.timer,diff:s.diff,mode:s.mode,endsAt:now()+s.timer*1000});}
+  catch{modal("Не намерих достатъчно места","Избери повече държави, градове или друг регион и опитай пак.");}
   busy="";render();
 }
 
 // ---- maps
+let noMove=false, roundPano=null;
 function clearMarks(){marks.forEach(m=>m.setMap?m.setMap(null):(m.map=null));marks=[];}
 function pin(ll,color,label){
   const m=new google.maps.marker.AdvancedMarkerElement({map:gmap,position:{lat:ll[0],lng:ll[1]},title:label||"",
@@ -478,6 +582,8 @@ window.initMaps=function(){
   setTimeout(()=>bump("maps"));
   pano=new google.maps.StreetViewPanorama($("sv"),{addressControl:false,showRoadLabels:false,fullscreenControl:false,
     motionTracking:false,motionTrackingControl:false,enableCloseButton:false,panControl:false,visible:false});
+  // city mode: no walking; any step (arrow keys, clicks) snaps back to the round's spot
+  pano.addListener("pano_changed",()=>{if(noMove&&roundPano&&pano.getPano()!==roundPano)pano.setPano(roundPano);});
   gmap=new google.maps.Map($("map"),{center:{lat:25,lng:10},zoom:1,mapId:"DEMO_MAP_ID",colorScheme:"LIGHT",streetViewControl:false,
     mapTypeControl:false,fullscreenControl:false,clickableIcons:false,gestureHandling:"greedy",keyboardShortcuts:false});
   gmap.addListener("click",e=>{
@@ -694,15 +800,22 @@ function render(){
         ownerId()===pid&&!p.me?el("button",{class:"kick",title:"Премахни от стаята","aria-label":`Премахни ${p.n} от стаята`,text:"✕",on:()=>kick(p)}):""))));
     const s=settings, pool=poolOf(s);
     const ctryOpts=COUNTRIES.filter(c=>inConts(c[0],s.conts)).sort((a,b)=>a[1].localeCompare(b[1],"bg")).map(c=>[c[0],c[1]]);
+    const cityBase=CITIES.filter(c=>!s.conts.length||s.conts.includes(c[5])), cityPool=citiesOf(s), lmCount=landmarksOf(s).length;
+    const where=s.mode==="landmarks"?`🏛 ${lmCount} забележителности в избрания регион.`
+      :s.mode==="city"?`🏙 Играем в ${cityPool.length===1?cityPool[0][0]:cityPool.length+" града"}.`
+      :`🌍 Играем в ${pool.length===COUNTRIES.length?"целия свят":pool.length===1?NAME[pool[0]]:pool.length+" държави"}.`;
     card.append(el("div",{class:"cols"},
       el("div",{class:"col"},
         seg("Рунд",ROUND_OPTS.map(v=>[v,String(v)]),s.rounds,v=>setS({rounds:v})),
-        el("div",{class:"field"},seg("Трудност",Object.entries(DIFF).map(([k,v])=>[k,v[0]]),s.diff,v=>setS({diff:v})),el("span",{class:"note",text:DIFF[s.diff][1]})),
-        multi("Континенти",Object.entries(CONT),s.conts,v=>setS({conts:v,countries:s.countries.filter(id=>inConts(id,v))}),"conts"),
-        el("p",{class:"note",text:`🌍 Играем в ${pool.length===COUNTRIES.length?"целия свят":pool.length===1?NAME[pool[0]]:pool.length+" държави"}.`})),
+        el("div",{class:"field"},seg("Режим",Object.entries(MODES),s.mode,v=>setS({mode:v})),el("span",{class:"note",text:MODE_NOTE[s.mode]})),
+        s.mode==="classic"?el("div",{class:"field"},seg("Трудност",Object.entries(DIFF).map(([k,v])=>[k,v[0]]),s.diff,v=>setS({diff:v})),el("span",{class:"note",text:DIFF[s.diff][1]})):"",
+        multi("Континенти",Object.entries(CONT),s.conts,v=>setS({conts:v,countries:s.countries.filter(id=>inConts(id,v)),
+          cities:s.cities.filter(n=>CITIES.some(c=>c[0]===n&&(!v.length||v.includes(c[5]))))}),"conts"),
+        el("p",{class:"note",text:where})),
       el("div",{class:"col"},
         seg("Време за рунд",TIMERS.map(v=>[v,mmss(v)]),s.timer,v=>setS({timer:v})),
-        multi("Държави",ctryOpts,s.countries.filter(id=>inConts(id,s.conts)),v=>setS({countries:v}),"ctry"))));
+        s.mode==="classic"?multi("Държави",ctryOpts,s.countries.filter(id=>inConts(id,s.conts)),v=>setS({countries:v}),"ctry")
+        :s.mode==="city"?multi("Градове",cityBase.map(c=>[c[0],c[0]]),s.cities.filter(n=>cityBase.some(c=>c[0]===n)),v=>setS({cities:v}),"ctry"):"")));
     card.append(el("div",{class:"field"},el("span",{class:"lbl",text:"Разход този месец (лимит на Google)"}),
       el("div",{class:"usage"},...meter("Street View",usage.sv,LIMITS.sv),...meter("Карти",usage.maps,LIMITS.maps))));
     card.append(el("div",{class:"actions"},
@@ -715,15 +828,19 @@ function render(){
     view="guess"+state.id+"-"+state.round;
     const loc=state.locs[state.round], mine=guessOf(me,state.round);
     card.hidden=true;
-    $("mapwrap").hidden=false;$("players").hidden=false;$("home").hidden=!ready;
+    $("mapwrap").hidden=false;$("players").hidden=false;$("home").hidden=!ready||state.mode==="city";
     $("players").replaceChildren(el("span",{class:"lbl",text:"Класиране"}),
       rankList(totals(ps,revealedRounds()),p=>guessOf(p,state.round)?el("span",{class:"tick",text:"✓"}):el("span",{class:"d",text:"…"})),
       el("button",{style:"margin-top:8px;width:100%;padding:6px 10px;font-size:13px",text:"Покажи резултата",on:()=>advance(state,{reveal:true})}),
       el("button",{style:"margin-top:6px;width:100%;padding:6px 10px;font-size:13px",text:"Прекрати играта",on:endGame}));
     if(ready&&view!==lastView){
-      startPov={heading:Math.floor(Math.random()*360),pitch:0};
+      startPov={heading:loc.h!=null?loc.h:Math.floor(Math.random()*360),pitch:0};   // landmarks: face it
+      noMove=state.mode==="city";roundPano=loc.p;
+      pano.setOptions({linksControl:!noMove,clickToGo:!noMove});
       pano.setPano(loc.p);pano.setPov(startPov);pano.setZoom(0);pano.setVisible(true);
-      gmap.setCenter({lat:25,lng:10});gmap.setZoom(1);pending=null;
+      const city=state.mode==="city"&&CITIES.find(c=>c[0]===loc.n);   // you know the city: the guess map starts there
+      if(city){gmap.setCenter({lat:city[1],lng:city[2]});gmap.setZoom(12);}else{gmap.setCenter({lat:25,lng:10});gmap.setZoom(1);}
+      pending=null;
       lastView=view;setTimeout(()=>bump("sv"));   // count once; the counter's own update re-renders
     }
     if(ready){clearMarks();const x=mine||pending;if(x)pin(x,me.c);}
@@ -734,11 +851,12 @@ function render(){
     view="reveal"+state.id+"-"+state.round;
     const loc=state.locs[state.round], truth=[loc.lat,loc.lng];
     $("mapwrap").hidden=false;$("mapwrap").classList.add("full");card.className="card glass reveal";
-    const rows=ps.map(p=>{const x=guessOf(p,state.round);const d=x?dist(x,truth):null;return{...p,x,d,pt:x?points(d):0}}).sort((a,b)=>b.pt-a.pt);
+    noMove=false;
+    const rows=ps.map(p=>{const x=guessOf(p,state.round);const d=x?dist(x,truth):null;return{...p,x,d,pt:x?score(d):0}}).sort((a,b)=>b.pt-a.pt);
     if(ready){
       clearMarks();
       const b=new google.maps.LatLngBounds();b.extend({lat:truth[0],lng:truth[1]});
-      pin(truth,"#111",NAME[loc.c]||"Тук беше");
+      pin(truth,"#111",loc.n||NAME[loc.c]||"Тук беше");
       rows.forEach(p=>{if(!p.x)return;pin(p.x,p.c,p.n);b.extend({lat:p.x[0],lng:p.x[1]});
         marks.push(new google.maps.Polyline({map:gmap,path:[{lat:p.x[0],lng:p.x[1]},{lat:truth[0],lng:truth[1]}],geodesic:true,strokeColor:p.c,strokeWeight:2}));});
       if(view!==lastView)setTimeout(()=>gmap.fitBounds(b,60),50);
@@ -747,11 +865,11 @@ function render(){
     const a2=A2[loc.c];
     const standings=totals(ps,state.round+1);
     card.append(
-      el("div",{class:"reveal-head"},el("h2",{text:`Рунд ${state.round+1}${NAME[loc.c]?" · "+NAME[loc.c]:""}`}),
+      el("div",{class:"reveal-head"},el("h2",{text:`Рунд ${state.round+1}${loc.n?" · "+loc.n:NAME[loc.c]?" · "+NAME[loc.c]:""}`}),
         a2?el("span",{class:"flagpin"},$("pinTpl").content.cloneNode(true),el("img",{src:`https://flagcdn.com/w80/${a2}.png`,alt:"Знаме: "+NAME[loc.c]})):""),
       el("ul",{class:"rrows"},...rows.map((p,i)=>el("li",{class:"rrow"+(p.me?" me":"")+(i===0&&p.pt>0?" best":"")},
         av(p),el("span",{class:"nm",text:p.n+(p.me?" (ти)":"")}),
-        el("span",{class:"km",text:p.d==null?"не позна":fmt(Math.round(p.d))+" км"}),el("span",{class:"pts",text:"+"+fmt(p.pt)})))),
+        el("span",{class:"km",text:p.d==null?"не позна":fmtDist(p.d)}),el("span",{class:"pts",text:"+"+fmt(p.pt)})))),
       el("div",{class:"standings"},el("span",{class:"lbl",text:"Класиране"}),
         el("ul",{class:"rrows"},...standings.map((p,i)=>el("li",{class:"srow"+(p.me?" me":"")},
           el("span",{class:"pos",text:i+1+"."}),i===0?el("span",{class:"trophy",text:"🏆"}):av(p),
