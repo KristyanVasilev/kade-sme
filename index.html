@@ -906,8 +906,11 @@ function render(){
       rows.forEach(p=>{if(!p.x)return;pin(p.x,p.c,p.n);b.extend({lat:p.x[0],lng:p.x[1]});
         marks.push(new google.maps.Polyline({map:gmap,path:[{lat:p.x[0],lng:p.x[1]},{lat:truth[0],lng:truth[1]}],geodesic:true,strokeColor:p.c,strokeWeight:2}));});
       // fit the pins into the map area the results card leaves free (card sits on the left on wide screens)
-      if(view!==lastView)setTimeout(()=>{const r=card.getBoundingClientRect(), side=innerWidth>=900&&!card.hidden;
-        gmap.fitBounds(b,side?{left:r.right+40,top:60,right:60,bottom:60}:60);},50);
+      // (wait until the map has grown to full screen, or the padding is wider than the small map)
+      let tries=0;const fit=()=>{if($("map").offsetWidth<innerWidth*.9&&tries++<40)return setTimeout(fit,50);
+        const r=card.getBoundingClientRect(), side=innerWidth>=900&&!card.hidden;
+        gmap.fitBounds(b,side?{left:r.right+40,top:60,right:60,bottom:60}:60);};
+      if(view!==lastView)setTimeout(fit,100);
     }
     const av=p=>el("span",{class:"av",style:"background:"+p.c,text:(p.n.trim()[0]||"?").toUpperCase()});
     const a2=A2[loc.c];
