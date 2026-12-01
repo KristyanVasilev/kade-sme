@@ -73,7 +73,8 @@ body.home header{border-bottom-color:transparent}
 .rrow,.srow{display:grid;align-items:center;gap:10px;padding:7px 10px;border-radius:12px;font-variant-numeric:tabular-nums}
 .rrow{grid-template-columns:auto 1fr auto minmax(84px,auto)}
 .rrow .pts{white-space:nowrap}
-.srow{grid-template-columns:2ch 28px 1fr auto}
+.srow{grid-template-columns:2ch 28px 1fr auto auto}
+.srow .tm{color:var(--text-muted-light);font-size:13px;white-space:nowrap}
 .rrow .nm,.srow .nm{font-weight:600;color:#fff;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rrow .km{color:var(--text-muted-light);font-size:14px}
 .rrow .pts{text-align:right;font-weight:800;font-size:17px;color:#7cf29a}
@@ -480,7 +481,13 @@ function online(){
 const total=()=>state?state.rounds||5:settings.rounds;
 function guessOf(p,r){const a=state&&p&&p.g&&p.g[state.id]?p.g[state.id][r]:null;
   return Array.isArray(a)&&isFinite(a[0])&&isFinite(a[1])?a:null;}
-function totals(ps,upto){return ps.map(p=>{let s=0;for(let r=0;r<upto;r++){const x=guessOf(p,r);if(x)s+=score(dist(x,[state.locs[r].lat,state.locs[r].lng]))}return{...p,total:s}}).sort((a,b)=>b.total-a.total);}
+// seconds a guess took (3rd value); no guess or an old guess without it counts as the whole timer
+const secsOf=x=>x&&isFinite(x[2])?x[2]:(state&&state.timer)||60;
+const fmtSec=s=>s.toLocaleString("bg",{maximumFractionDigits:1})+" сек";
+// equal points: the faster one ranks higher
+function totals(ps,upto){return ps.map(p=>{let s=0,t=0;for(let r=0;r<upto;r++){const x=guessOf(p,r);t+=secsOf(x);if(x)s+=score(dist(x,[state.locs[r].lat,state.locs[r].lng]))}return{...p,total:s,time:t}})
+  .sort((a,b)=>b.total-a.total||a.time-b.time);}
+const tied=(list,p)=>list.some(q=>q!==p&&q.total===p.total);
 const revealedRounds=()=>!state?0:state.reveal?state.round+1:Math.min(state.round,total());
 // Move the shared state only from the exact state we saw, so two clicks never skip a round.
 function advance(from,patch){roomRef.child("state").transaction(s=>s&&s.id===from.id&&s.round===from.round&&!!s.reveal===!!from.reveal?{...s,...patch}:undefined);}
@@ -491,7 +498,8 @@ async function endGame(){
   const n=revealedRounds();
   roomRef.child("state").transaction(s=>!s||s.id!==at.id?undefined:n?{...s,round:n,rounds:n,reveal:false}:null);
 }
-function submit(x){if(state)roomRef.child(`players/${pid}/g/${state.id}/${state.round}`).set(x);pending=null;$("mapwrap").classList.remove("big");}
+function submit(x){if(state){const t=state.timer||60, took=Math.min(t,Math.max(0,t-(state.endsAt-now())/1000));
+    roomRef.child(`players/${pid}/g/${state.id}/${state.round}`).set([x[0],x[1],Math.round(took*10)/10]);}pending=null;$("mapwrap").classList.remove("big");}
 
 roomRef.child("state").on("value",s=>{state=s.val();render();});
 roomRef.child("settings").on("value",s=>{settings=clean(s.val());render();});
@@ -829,7 +837,8 @@ function render(){
         el("ul",{class:"prows"},...t.map((p,i)=>el("li",{class:"prow"+(i===0?" win":"")},
           el("span",{class:"avatar",style:"background:"+p.c,text:(p.n.trim()[0]||"?").toUpperCase()}),
           el("span",{class:"nm"},el("b",{text:`${medal[i]||i+1+"."} ${p.n}${p.me?" (ти)":""}`}),
-            el("span",{class:"st",text:i===0?"победител":`на ${fmt(t[0].total-p.total)} точки от първия`})),
+            el("span",{class:"st",text:i===0?(tied(t,p)?`победител · по-бърз (${fmtSec(p.time)})`:"победител")
+              :p.total===t[0].total?`същите точки, ${fmtSec(Math.round((p.time-t[0].time)*10)/10)} по-бавно`:`на ${fmt(t[0].total-p.total)} точки от първия`})),
           el("span",{class:"score",text:fmt(p.total)})))));
     }else card.append(head("Чакалня","Прати линка на приятелите си. Настройките са общи за стаята: всеки може да ги смени."),
       el("ul",{class:"prows"},...ps.map((p,i)=>el("li",{class:"prow"},
@@ -898,7 +907,7 @@ function render(){
     const loc=state.locs[state.round], truth=[loc.lat,loc.lng];
     $("mapwrap").hidden=false;$("mapwrap").classList.add("full");card.className="card glass reveal";
     noMove=false;
-    const rows=ps.map(p=>{const x=guessOf(p,state.round);const d=x?dist(x,truth):null;return{...p,x,d,pt:x?score(d):0}}).sort((a,b)=>b.pt-a.pt);
+    const rows=ps.map(p=>{const x=guessOf(p,state.round);const d=x?dist(x,truth):null;return{...p,x,d,pt:x?score(d):0,t:secsOf(x)}}).sort((a,b)=>b.pt-a.pt||a.t-b.t);
     if(ready){
       clearMarks();
       const b=new google.maps.LatLngBounds();b.extend({lat:truth[0],lng:truth[1]});
@@ -920,11 +929,12 @@ function render(){
         a2?el("span",{class:"flagpin"},$("pinTpl").content.cloneNode(true),el("img",{src:`https://flagcdn.com/w80/${a2}.png`,alt:"Знаме: "+NAME[loc.c]})):""),
       el("ul",{class:"rrows"},...rows.map((p,i)=>el("li",{class:"rrow"+(p.me?" me":"")+(i===0&&p.pt>0?" best":"")},
         av(p),el("span",{class:"nm",text:p.n+(p.me?" (ти)":"")}),
-        el("span",{class:"km",text:p.d==null?"не позна":fmtDist(p.d)}),el("span",{class:"pts",text:"+"+fmt(p.pt)})))),
+        el("span",{class:"km",text:p.d==null?"не позна":fmtDist(p.d)+" · "+fmtSec(p.t)}),el("span",{class:"pts",text:"+"+fmt(p.pt)})))),
       el("div",{class:"standings"},el("span",{class:"lbl",text:"Класиране"}),
         el("ul",{class:"rrows"},...standings.map((p,i)=>el("li",{class:"srow"+(p.me?" me":"")},
           el("span",{class:"pos",text:i+1+"."}),i===0?el("span",{class:"trophy",text:"🏆"}):av(p),
-          el("span",{class:"nm",text:p.n+(p.me?" (ти)":"")}),el("span",{class:"tot",text:fmt(p.total)}))))),
+          el("span",{class:"nm",text:p.n+(p.me?" (ти)":"")}),el("span",{class:"tm",text:tied(standings,p)?"⏱ "+fmtSec(p.time):""}),
+          el("span",{class:"tot",text:fmt(p.total)}))))),
       el("div",{class:"row"},
         el("button",{class:"primary btn3d",text:state.round+1<total()?"Следващ рунд ⇒":"Към финала ⇒",
           on:()=>advance(state,{round:state.round+1,reveal:false,endsAt:now()+(state.timer||60)*1000})}),

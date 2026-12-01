@@ -129,6 +129,9 @@
                   "1": {
                     ".validate": "newData.isNumber()"
                   },
+                  "2": {
+                    ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 600"
+                  },
                   ".validate": "$r.matches(/^[0-9]$/) && newData.hasChildren(['0', '1'])",
                   "$other": {
                     ".validate": false
